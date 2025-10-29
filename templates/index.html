@@ -1,0 +1,125 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Flappy Bird — Flask + SocketIO</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body { font-family: sans-serif; margin:0; display:flex; align-items:flex-start; justify-content:center;
+           min-height:100vh; background: linear-gradient(#87ceeb,#f1fbff); }
+    #wrap { width: 420px; margin-top:20px; text-align:center; position:relative; }
+    canvas { width:100%; border-radius:8px; display:block; background: linear-gradient(#cfe9ff,#eaf7ff); }
+    .score { position:absolute; left:50%; transform:translateX(-50%); top:6%; font-size:36px; font-weight:700;
+             color:#fff; text-shadow: 2px 2px 4px rgba(0,0,0,0.4); pointer-events:none; }
+    .game-over-screen {
+      position:absolute; left:50%; top:55%; transform:translate(-50%,-50%); background:rgba(10,10,10,0.9);
+      color:#fff; padding:24px; border-radius:12px; display:none; width:180px; text-align:center;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+    }
+    .btn { display:inline-block; padding:8px 14px; background:#ffcc00; color:#111; border-radius:8px; cursor:pointer; margin-top:10px; font-weight:700;}
+    .start-btn { margin-top:12px; padding:8px 12px; background:#1976d2; color:#fff; border-radius:8px; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <div class="score" id="score">0</div>
+    <div class="game-over-screen" id="gameover">
+      <div id="goText">Game Over!</div>
+      <div><button class="btn" id="restartBtn">Restart</button></div>
+    </div>
+
+    <canvas id="game" width="400" height="600"></canvas>
+    <div style="text-align:center">
+      <button class="start-btn" id="startBtn">Start</button>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+  <script>
+    const socket = io();
+
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const gameOverEl = document.getElementById('gameover');
+    const startBtn = document.getElementById('startBtn');
+    const restartBtn = document.getElementById('restartBtn');
+
+    let state = null;
+
+    socket.on('connect', () => console.log('connected to server'));
+    socket.on('state', (payload) => {
+      state = payload;
+      // update HUD
+      if (payload.score !== undefined) scoreEl.innerText = payload.score;
+      // show/hide overlay
+      if (!payload.running) {
+        gameOverEl.style.display = 'block';
+      } else {
+        gameOverEl.style.display = 'none';
+      }
+      // if not started, ensure Start button visible
+      startBtn.style.display = payload.running ? 'none' : 'inline-block';
+    });
+
+    // actions
+    startBtn.addEventListener('click', () => {
+      socket.emit('start', {});
+    });
+    restartBtn.addEventListener('click', () => {
+      socket.emit('reset', {});
+    });
+    canvas.addEventListener('click', () => {
+      socket.emit('flap', {});
+    });
+    window.addEventListener('keydown', e => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        socket.emit('flap', {});
+      }
+    });
+
+    // render loop (draw from most recent state)
+    function draw() {
+      ctx.clearRect(0,0,canvas.width, canvas.height);
+      if (!state) {
+        // waiting message
+        ctx.fillStyle = '#333';
+        ctx.font = '18px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText('Waiting for server...', canvas.width/2, canvas.height/2);
+      } else {
+        // background
+        ctx.fillStyle = '#e6f7ff';
+        ctx.fillRect(0,0,canvas.width,canvas.height);
+
+        // pipes
+        ctx.fillStyle = '#2fa84f';
+        (state.pipes || []).forEach(p => {
+          ctx.fillRect(p.x, 0, 60, p.top);
+          ctx.fillRect(p.x, p.bottom, 60, canvas.height - p.bottom);
+        });
+
+        // bird (server gives y)
+        const b = state;
+        if (b && typeof b.y !== 'undefined') {
+          ctx.save();
+          ctx.translate(80, b.y);
+          ctx.fillStyle = '#ffdd33';
+          ctx.beginPath();
+          ctx.arc(0, 0, 15, 0, Math.PI*2);
+          ctx.fill();
+          ctx.closePath();
+          ctx.restore();
+        }
+
+        // ground
+        ctx.fillStyle = '#e9c46a';
+        ctx.fillRect(0, canvas.height - 40, canvas.width, 40);
+      }
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  </script>
+</body>
+</html>
